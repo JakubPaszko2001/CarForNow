@@ -39,6 +39,8 @@ export type SortOption =
 type CarsContextType = {
   cars: Car[];
   loading: boolean;
+  error: string | null;
+  refreshCars: () => void;
   filters: Filters;
   pendingFilters: Filters;
   setPendingFilters: (filters: Filters) => void;
@@ -80,6 +82,8 @@ const defaultFilters: Filters = {
 const CarsContext = createContext<CarsContextType>({
   cars: [],
   loading: true,
+  error: null,
+  refreshCars: () => { },
   filters: defaultFilters,
   pendingFilters: defaultFilters,
   setPendingFilters: () => { },
@@ -108,12 +112,44 @@ const getCapacity = (powerStr: string) => {
   return match ? parseInt(match[1]) : 0;
 };
 
+// sessionStorage może być zablokowany (prywatne okno, wyłączone dane witryny,
+// pełny limit), a wtedy setItem/getItem rzucają wyjątek. Nie może to psuć listy aut.
+function storageGet(key: string): string | null {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageSet(key: string, value: string) {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    // brak dostępu do storage – działamy dalej bez cache
+  }
+}
+
+function storageRemove(key: string) {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // brak dostępu do storage – nic nie robimy
+  }
+}
+
 function getCachedCars() {
   if (typeof window === "undefined") return null;
-  const cached = sessionStorage.getItem("cars");
-  const cachedAt = sessionStorage.getItem("cars_at");
-  if (cached && cachedAt && Date.now() - Number(cachedAt) < CACHE_TTL) {
-    return JSON.parse(cached);
+  try {
+    const cached = storageGet("cars");
+    const cachedAt = storageGet("cars_at");
+    if (cached && cachedAt && Date.now() - Number(cachedAt) < CACHE_TTL) {
+      const parsed = JSON.parse(cached);
+      // Pustej listy nie traktujemy jako poprawnego cache – wtedy ponawiamy fetch.
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    // uszkodzony cache ignorujemy
   }
   return null;
 }
@@ -121,34 +157,68 @@ function getCachedCars() {
 export function CarsProvider({ children }: { children: ReactNode }) {
   const [cars, setCars] = useState<Car[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [filters, setFilters] = useState<Filters>(defaultFilters);
   const [pendingFilters, setPendingFilters] = useState<Filters>(defaultFilters);
   const [sortOption, setSortOption] = useState<SortOption>(null);
 
+  const refreshCars = () => {
+    if (typeof window !== "undefined") {
+      storageRemove("cars");
+      storageRemove("cars_at");
+    }
+    setReloadKey((key) => key + 1);
+  };
+
   useEffect(() => {
-    const cached = getCachedCars();
+    let cancelled = false;
+
+    const cached = reloadKey === 0 ? getCachedCars() : null;
     if (cached !== null) {
       setCars(cached);
       setLoading(false);
+      setError(null);
       return;
     }
 
+    setLoading(true);
+    setError(null);
+
     const fetchCars = async () => {
       try {
-        const res = await fetch("/api/cars");
+        const res = await fetch("/api/cars", { cache: "no-store" });
+        if (!res.ok) throw new Error(`API zwróciło status ${res.status}`);
         const data = await res.json();
-        sessionStorage.setItem("cars", JSON.stringify(data));
-        sessionStorage.setItem("cars_at", String(Date.now()));
+        if (!Array.isArray(data)) throw new Error("Nieprawidłowy format danych");
+        if (cancelled) return;
+
+        if (data.length > 0) {
+          storageSet("cars", JSON.stringify(data));
+          storageSet("cars_at", String(Date.now()));
+        } else {
+          storageRemove("cars");
+          storageRemove("cars_at");
+        }
         setCars(data);
       } catch (err) {
         console.error("Błąd podczas ładowania aut:", err);
+        if (!cancelled) {
+          setCars([]);
+          setError("Nie udało się pobrać listy samochodów. Spróbuj ponownie za chwilę.");
+          storageRemove("cars");
+          storageRemove("cars_at");
+        }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchCars();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
   const maxPrice = useMemo(() => {
     return cars.length > 0 ? Math.max(...cars.map((c) => c.price || 0)) : 99999;
@@ -244,6 +314,8 @@ export function CarsProvider({ children }: { children: ReactNode }) {
       value={{
         cars,
         loading,
+        error,
+        refreshCars,
         filters,
         pendingFilters,
         setPendingFilters,

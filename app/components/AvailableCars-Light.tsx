@@ -32,8 +32,7 @@ const SORT_OPTIONS: { value: SortOption; label: string; sublabel: string; icon: 
 ];
 
 export default function AvailableCars() {
-  const { filteredCars: cars, loading, sortOption, setSortOption } = useCars();
-  console.log("🚗 Aktualne dane aut w przeglądarce:", cars);
+  const { filteredCars: cars, loading, error, refreshCars, sortOption, setSortOption } = useCars();
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
@@ -164,7 +163,9 @@ export default function AvailableCars() {
             <p className="text-zinc-500 text-sm mt-4 font-medium">
               {loading
                 ? "Pobieranie aktualnych ofert..."
-                : `Pokazuję ${visibleCars.length} z ${cars.length} pojazdów gotowych do wynajmu.`}
+                : error
+                  ? "Nie udało się pobrać ofert."
+                  : `Pokazuję ${visibleCars.length} z ${cars.length} pojazdów gotowych do wynajmu.`}
             </p>
           </div>
         </div>
@@ -241,6 +242,16 @@ export default function AvailableCars() {
         {loading ? (
           <div className="flex justify-center py-20">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#e85d04]" />
+          </div>
+        ) : error ? (
+          <div className="flex flex-col items-center justify-center py-24 gap-4">
+            <p className="text-zinc-600 text-sm font-bold text-center">{error}</p>
+            <button
+              onClick={refreshCars}
+              className="bg-[#1a1a1a] hover:bg-[#e85d04] text-white px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all"
+            >
+              Spróbuj ponownie
+            </button>
           </div>
         ) : cars.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-24 gap-4">

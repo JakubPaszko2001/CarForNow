@@ -36,14 +36,25 @@ const CACHE_TTL = 5 * 60 * 1000;
 
 function prefetchCar(slug: string) {
   const cacheKey = `car_${slug}`;
-  const cachedAt = sessionStorage.getItem(`${cacheKey}_at`);
-  if (cachedAt && Date.now() - Number(cachedAt) < CACHE_TTL) return;
+  try {
+    const cachedAt = sessionStorage.getItem(`${cacheKey}_at`);
+    if (cachedAt && Date.now() - Number(cachedAt) < CACHE_TTL) return;
+  } catch {
+    // sessionStorage niedostępny – pobieramy mimo to
+  }
 
   fetch(`/api/cars/${slug}`)
-    .then(r => r.json())
+    .then(r => {
+      if (!r.ok) throw new Error(`API zwróciło status ${r.status}`);
+      return r.json();
+    })
     .then(data => {
-      sessionStorage.setItem(cacheKey, JSON.stringify(data));
-      sessionStorage.setItem(`${cacheKey}_at`, String(Date.now()));
+      try {
+        sessionStorage.setItem(cacheKey, JSON.stringify(data));
+        sessionStorage.setItem(`${cacheKey}_at`, String(Date.now()));
+      } catch {
+        // brak dostępu do storage – sam prefetch nie jest krytyczny
+      }
     })
     .catch(() => {});
 }

@@ -17,10 +17,14 @@ const CACHE_TTL = 5 * 60 * 1000;
 
 function getCachedCar(slug: string) {
   if (typeof window === 'undefined') return null;
-  const cached = sessionStorage.getItem(`car_${slug}`);
-  const cachedAt = sessionStorage.getItem(`car_${slug}_at`);
-  if (cached && cachedAt && Date.now() - Number(cachedAt) < CACHE_TTL) {
-    return JSON.parse(cached);
+  try {
+    const cached = sessionStorage.getItem(`car_${slug}`);
+    const cachedAt = sessionStorage.getItem(`car_${slug}_at`);
+    if (cached && cachedAt && Date.now() - Number(cachedAt) < CACHE_TTL) {
+      return JSON.parse(cached);
+    }
+  } catch {
+    // sessionStorage niedostępny lub uszkodzony – pobierzemy dane z API
   }
   return null;
 }
@@ -50,11 +54,18 @@ export default function CarPage() {
     }
 
     fetch(`/api/cars/${slug}`)
-      .then(r => r.json())
+      .then(r => {
+        if (!r.ok) throw new Error(`API zwróciło status ${r.status}`);
+        return r.json();
+      })
       .then(data => {
         console.log("Dane pobrane z API:", data);
-        sessionStorage.setItem(`car_${slug}`, JSON.stringify(data));
-        sessionStorage.setItem(`car_${slug}_at`, String(Date.now()));
+        try {
+          sessionStorage.setItem(`car_${slug}`, JSON.stringify(data));
+          sessionStorage.setItem(`car_${slug}_at`, String(Date.now()));
+        } catch {
+          // brak dostępu do storage – strona i tak dostanie dane z API
+        }
         setCar(data);
         setLoading(false);
       })

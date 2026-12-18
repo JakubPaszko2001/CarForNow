@@ -5,7 +5,8 @@ import * as cheerio from 'cheerio';
 export async function getScrapedCars() {
   try {
     const { data } = await axios.get('https://carforlease.pl/oferta/', {
-      headers: { 'User-Agent': 'Mozilla/5.0' }
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      timeout: 15000,
     });
     const $ = cheerio.load(data);
     const cars: any[] = [];
